@@ -28,9 +28,8 @@ jobs:
 
       - name: Create debug keystore
         run: |
-          mkdir -p "$HOME/.android"
           keytool -genkeypair -noprompt \
-            -keystore "$HOME/.android/debug.keystore" \
+            -keystore "$HOME/debug.keystore" \
             -storepass android \
             -alias AndroidDebugKey \
             -keypass android \
@@ -38,7 +37,10 @@ jobs:
             -keysize 2048 \
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
-          ls -l "$HOME/.android/debug.keystore"
+
+          keytool -list -v \
+            -keystore "$HOME/debug.keystore" \
+            -storepass android
 
       - name: Get SHA-256
         run: |
