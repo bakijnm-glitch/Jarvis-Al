@@ -14,17 +14,21 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.util.Log
+
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.appCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.initialize
+
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+
 import java.util.Locale
 
 class MainActivity : Activity() {
@@ -32,6 +36,7 @@ class MainActivity : Activity() {
     private var speechRecognizer: SpeechRecognizer? = null
     private var textToSpeech: TextToSpeech? = null
     private var ttsReady = false
+    private var firebaseReady = false
 
     private lateinit var statusText: TextView
     private lateinit var resultText: TextView
@@ -41,28 +46,15 @@ class MainActivity : Activity() {
     private val aiScope =
         CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    // Gemini modeli
     private val model by lazy {
         Firebase.ai(
             backend = GenerativeBackend.googleAI()
-        ).generativeModel("gemini-3.8-flash")
+        ).generativeModel("gemini-3.5-flash")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        try {
-            Firebase.initialize(context = this)
-
-            Firebase.appCheck.installAppCheckProviderFactory(
-                DebugAppCheckProviderFactory.getInstance()
-            )
-        } catch (e: Exception) {
-            android.util.Log.e(
-                "Jarvis",
-                "Firebase başlatma hatası",
-                e
-            )
-        }
 
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -77,7 +69,7 @@ class MainActivity : Activity() {
         }
 
         statusText = TextView(this).apply {
-            text = "Hazırım."
+            text = "Sistem başlatılıyor..."
             textSize = 18f
             gravity = Gravity.CENTER
         }
@@ -102,8 +94,38 @@ class MainActivity : Activity() {
 
         setContentView(layout)
 
+        initializeFirebase()
+        initializeTextToSpeech()
+        initializeSpeechRecognition()
+    }
+
+    private fun initializeFirebase() {
+        try {
+            Firebase.initialize(context = this)
+
+            Firebase.appCheck.installAppCheckProviderFactory(
+                DebugAppCheckProviderFactory.getInstance()
+            )
+
+            firebaseReady = true
+
+            statusText.text = "Firebase bağlantısı hazır."
+
+        } catch (e: Exception) {
+            firebaseReady = false
+
+            statusText.text =
+                "Firebase başlatılamadı: ${e.localizedMessage}"
+
+            Log.e("Jarvis", "Firebase başlatma hatası", e)
+        }
+    }
+
+    private fun initializeTextToSpeech() {
         textToSpeech = TextToSpeech(this) { status ->
+
             if (status == TextToSpeech.SUCCESS) {
+
                 val languageResult =
                     textToSpeech?.setLanguage(Locale("tr", "TR"))
 
@@ -111,27 +133,35 @@ class MainActivity : Activity() {
                     languageResult != null &&
                     languageResult >= TextToSpeech.LANG_AVAILABLE
 
-                if (!ttsReady) {
+                if (ttsReady) {
+                    statusText.text = "JARVIS hazır."
+                } else {
                     statusText.text =
                         "Türkçe ses paketi bulunamadı."
                 }
+
             } else {
                 statusText.text = "Ses motoru başlatılamadı."
             }
         }
+    }
+
+    private fun initializeSpeechRecognition() {
 
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             statusText.text =
                 "Konuşma tanıma servisi bulunamadı."
-        } else {
-            speechRecognizer =
-                SpeechRecognizer.createSpeechRecognizer(this)
-
-            setupSpeechRecognizer()
+            return
         }
+
+        speechRecognizer =
+            SpeechRecognizer.createSpeechRecognizer(this)
+
+        setupSpeechRecognizer()
     }
 
     private fun setupSpeechRecognizer() {
+
         speechRecognizer?.setRecognitionListener(
             object : RecognitionListener {
 
@@ -153,10 +183,11 @@ class MainActivity : Activity() {
 
                 override fun onError(error: Int) {
                     statusText.text =
-                        "Ses algılanamadı. Tekrar dene. ($error)"
+                        "Ses algılanamadı. Hata kodu: $error"
                 }
 
                 override fun onResults(results: Bundle?) {
+
                     val matches = results?.getStringArrayList(
                         SpeechRecognizer.RESULTS_RECOGNITION
                     )
@@ -167,35 +198,60 @@ class MainActivity : Activity() {
                         resultText.text = spokenText
                         askGemini(spokenText)
                     } else {
-                        statusText.text = "Konuşma anlaşılamadı."
+                        statusText.text =
+                            "Konuşma anlaşılamadı."
                     }
                 }
 
-                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onPartialResults(
+                    partialResults: Bundle?
+                ) {}
 
-                override fun onEvent(eventType: Int, params: Bundle?) {}
+                override fun onEvent(
+                    eventType: Int,
+                    params: Bundle?
+                ) {}
             }
         )
     }
 
     private fun askGemini(question: String) {
-        statusText.text = "Gemini düşünüyor..."
+
+        if (!firebaseReady) {
+            statusText.text =
+                "Firebase bağlantısı hazır değil."
+            return
+        }
+
+        statusText.text = "JARVIS düşünüyor..."
 
         aiScope.launch {
-            try {
-                val response = model.generateContent(
-                    "Sen Jarvis adlı Türkçe konuşan bir " +
-                    "kişisel asistansın. Açık, doğal ve " +
-                    "yardımcı cevaplar ver. Kullanıcının " +
-                    "sorusu: $question"
-                )
 
-                val reply = response.text?.trim()
+            try {
+
+                val prompt =
+                    """
+                    Sen JARVIS adlı Türkçe konuşan
+                    gelişmiş bir kişisel asistansın.
+
+                    Açık, doğal, anlaşılır ve yardımcı
+                    cevaplar ver.
+
+                    Kullanıcıyla Türkçe konuş.
+
+                    Kullanıcının sorusu:
+                    $question
+                    """.trimIndent()
+
+                val response = model.generateContent(prompt)
+
+                val reply = response.text
+                    ?.trim()
                     ?.takeIf { it.isNotEmpty() }
-                    ?: "Bu soruya şu anda cevap üretemedim."
+                    ?: "Şu anda cevap üretemedim."
 
                 resultText.text = reply
-                statusText.text = "Cevap hazır."
+                statusText.text = "JARVIS cevap verdi."
 
                 if (ttsReady) {
                     textToSpeech?.speak(
@@ -205,20 +261,19 @@ class MainActivity : Activity() {
                         "jarvis_reply"
                     )
                 }
-            } catch (e: Exception) {
-                statusText.text =
-                    "Gemini bağlantısında hata oluştu."
 
-                android.util.Log.e(
-                    "Jarvis",
-                    "Gemini hatası",
-                    e
-                )
+            } catch (e: Exception) {
+
+                statusText.text =
+                    "Gemini hatası: ${e.localizedMessage}"
+
+                Log.e("Jarvis", "Gemini bağlantı hatası", e)
             }
         }
     }
 
     private fun startListening() {
+
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
@@ -232,18 +287,28 @@ class MainActivity : Activity() {
         val intent = Intent(
             RecognizerIntent.ACTION_RECOGNIZE_SPEECH
         ).apply {
+
             putExtra(
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
             )
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "tr-TR")
+
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE,
+                "tr-TR"
+            )
+
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE,
+                "tr-TR"
+            )
         }
 
         try {
             speechRecognizer?.startListening(intent)
         } catch (e: Exception) {
-            statusText.text = "Dinleme başlatılamadı."
+            statusText.text =
+                "Dinleme başlatılamadı: ${e.localizedMessage}"
         }
     }
 
@@ -263,18 +328,23 @@ class MainActivity : Activity() {
             grantResults[0] == PackageManager.PERMISSION_GRANTED
         ) {
             startListening()
+
         } else if (requestCode == microphoneRequestCode) {
             statusText.text = "Mikrofon izni verilmedi."
         }
     }
 
     override fun onDestroy() {
+
         aiScope.cancel()
+
         speechRecognizer?.destroy()
         speechRecognizer = null
+
         textToSpeech?.stop()
         textToSpeech?.shutdown()
         textToSpeech = null
+
         super.onDestroy()
     }
 }
