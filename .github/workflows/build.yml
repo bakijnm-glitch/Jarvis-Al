@@ -26,6 +26,9 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Get SHA-256
+        run: gradle :app:signingReport
+
       - name: Build APK
         run: gradle assembleDebug
 
