@@ -114,6 +114,9 @@ class MainActivity : Activity() {
             firebaseReady = false
             statusText.text =
                 "Firebase başlatılamadı: ${e.localizedMessage}"
+
+            resultText.text = e.toString()
+
             Log.e("Jarvis", "Firebase başlatma hatası", e)
         }
     }
@@ -244,8 +247,15 @@ class MainActivity : Activity() {
 
             } catch (e: Exception) {
                 statusText.text =
-                    "Gemini hatası: ${e.localizedMessage}"
-                Log.e("Jarvis", "Gemini bağlantı hatası", e)
+                    "Gemini bağlantısında hata oluştu."
+
+                resultText.text = e.toString()
+
+                Log.e(
+                    "Jarvis",
+                    "Gemini bağlantı hatası",
+                    e
+                )
             }
         }
     }
@@ -309,11 +319,14 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         aiScope.cancel()
+
         speechRecognizer?.destroy()
         speechRecognizer = null
+
         textToSpeech?.stop()
         textToSpeech?.shutdown()
         textToSpeech = null
+
         super.onDestroy()
     }
 }
