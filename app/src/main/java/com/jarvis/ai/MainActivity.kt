@@ -116,8 +116,7 @@ class MainActivity : Activity() {
                 "Firebase başlatılamadı: ${e.localizedMessage}"
 
             resultText.text = e.toString()
-
-            Log.e("Jarvis", "Firebase başlatma hatası", e)
+            Log.e("Jarvis", "Firebase hatası", e)
         }
     }
 
@@ -134,8 +133,7 @@ class MainActivity : Activity() {
                 if (ttsReady) {
                     statusText.text = "JARVIS hazır."
                 } else {
-                    statusText.text =
-                        "Türkçe ses paketi bulunamadı."
+                    statusText.text = "Türkçe ses paketi bulunamadı."
                 }
             } else {
                 statusText.text = "Ses motoru başlatılamadı."
@@ -145,8 +143,7 @@ class MainActivity : Activity() {
 
     private fun initializeSpeechRecognition() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            statusText.text =
-                "Konuşma tanıma servisi bulunamadı."
+            statusText.text = "Konuşma tanıma servisi bulunamadı."
             return
         }
 
@@ -172,7 +169,7 @@ class MainActivity : Activity() {
                 override fun onBufferReceived(buffer: ByteArray?) {}
 
                 override fun onEndOfSpeech() {
-                    statusText.text = "Gemini düşünüyor..."
+                    statusText.text = "Komut işleniyor..."
                 }
 
                 override fun onError(error: Int) {
@@ -189,10 +186,12 @@ class MainActivity : Activity() {
 
                     if (spokenText != null) {
                         resultText.text = spokenText
-                        askGemini(spokenText)
+
+                        if (!handleAppCommand(spokenText)) {
+                            askGemini(spokenText)
+                        }
                     } else {
-                        statusText.text =
-                            "Konuşma anlaşılamadı."
+                        statusText.text = "Konuşma anlaşılamadı."
                     }
                 }
 
@@ -202,10 +201,62 @@ class MainActivity : Activity() {
         )
     }
 
+    private fun handleAppCommand(command: String): Boolean {
+        val text = command.lowercase(Locale("tr", "TR"))
+
+        val app = when {
+            text.contains("spotify") ->
+                "com.spotify.music" to "Spotify"
+
+            text.contains("youtube music") ||
+            text.contains("youtube müzik") ->
+                "com.google.android.apps.youtube.music" to "YouTube Music"
+
+            text.contains("youtube") ->
+                "com.google.android.youtube" to "YouTube"
+
+            else -> return false
+        }
+
+        val launchIntent =
+            packageManager.getLaunchIntentForPackage(app.first)
+
+        if (launchIntent == null) {
+            speak("İstediğin uygulama telefonunda bulunamadı.")
+            statusText.text = "${app.second} bulunamadı."
+            return true
+        }
+
+        return try {
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(launchIntent)
+
+            statusText.text = "${app.second} açılıyor."
+            speak("${app.second} açılıyor.")
+            true
+
+        } catch (e: Exception) {
+            statusText.text = "Uygulama açılamadı."
+            speak("Uygulamayı açamadım.")
+            Log.e("Jarvis", "Uygulama açma hatası", e)
+            true
+        }
+    }
+
+    private fun speak(message: String) {
+        if (ttsReady) {
+            textToSpeech?.speak(
+                message,
+                TextToSpeech.QUEUE_FLUSH,
+                null,
+                "jarvis_command"
+            )
+        }
+    }
+
     private fun askGemini(question: String) {
         if (!firebaseReady) {
-            statusText.text =
-                "Firebase bağlantısı hazır değil."
+            statusText.text = "Firebase bağlantısı hazır değil."
             return
         }
 
@@ -217,9 +268,7 @@ class MainActivity : Activity() {
                     Sen JARVIS adlı Türkçe konuşan
                     gelişmiş bir kişisel asistansın.
 
-                    Açık, doğal, anlaşılır ve yardımcı
-                    cevaplar ver.
-
+                    Açık, doğal, anlaşılır ve yardımcı cevaplar ver.
                     Kullanıcıyla Türkçe konuş.
 
                     Kullanıcının sorusu:
@@ -235,27 +284,13 @@ class MainActivity : Activity() {
 
                 resultText.text = reply
                 statusText.text = "JARVIS cevap verdi."
-
-                if (ttsReady) {
-                    textToSpeech?.speak(
-                        reply,
-                        TextToSpeech.QUEUE_FLUSH,
-                        null,
-                        "jarvis_reply"
-                    )
-                }
+                speak(reply)
 
             } catch (e: Exception) {
-                statusText.text =
-                    "Gemini bağlantısında hata oluştu."
-
+                statusText.text = "Gemini bağlantısında hata oluştu."
                 resultText.text = e.toString()
 
-                Log.e(
-                    "Jarvis",
-                    "Gemini bağlantı hatası",
-                    e
-                )
+                Log.e("Jarvis", "Gemini bağlantı hatası", e)
             }
         }
     }
@@ -278,14 +313,8 @@ class MainActivity : Activity() {
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
             )
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE,
-                "tr-TR"
-            )
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE,
-                "tr-TR"
-            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "tr-TR")
         }
 
         try {
@@ -330,3 +359,4 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 }
+
