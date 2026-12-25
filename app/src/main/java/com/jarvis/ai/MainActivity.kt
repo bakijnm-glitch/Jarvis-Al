@@ -52,6 +52,22 @@ class MainActivity : Activity() {
         ).generativeModel("gemini-3.5-flash")
     }
 
+    private val appList = listOf(
+        Triple("spotify", "com.spotify.music", "Spotify"),
+        Triple("youtube music", "com.google.android.apps.youtube.music", "YouTube Music"),
+        Triple("youtube müzik", "com.google.android.apps.youtube.music", "YouTube Music"),
+        Triple("youtube", "com.google.android.youtube", "YouTube"),
+        Triple("whatsapp", "com.whatsapp", "WhatsApp"),
+        Triple("instagram", "com.instagram.android", "Instagram"),
+        Triple("facebook", "com.facebook.katana", "Facebook"),
+        Triple("telegram", "org.telegram.messenger", "Telegram"),
+        Triple("chrome", "com.android.chrome", "Chrome"),
+        Triple("galeri", "com.sec.android.gallery3d", "Galeri"),
+        Triple("kamera", "com.sec.android.app.camera", "Kamera"),
+        Triple("ayarlar", "com.android.settings", "Ayarlar"),
+        Triple("haritalar", "com.google.android.apps.maps", "Google Haritalar")
+    )
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -204,35 +220,28 @@ class MainActivity : Activity() {
     private fun handleAppCommand(command: String): Boolean {
         val text = command.lowercase(Locale("tr", "TR"))
 
-        val app = when {
-            text.contains("spotify") ->
-                "com.spotify.music" to "Spotify"
+        val selectedApp = appList
+            .sortedByDescending { it.first.length }
+            .firstOrNull { text.contains(it.first) }
+            ?: return false
 
-            text.contains("youtube music") ||
-            text.contains("youtube müzik") ->
-                "com.google.android.apps.youtube.music" to "YouTube Music"
-
-            text.contains("youtube") ->
-                "com.google.android.youtube" to "YouTube"
-
-            else -> return false
-        }
+        val packageName = selectedApp.second
+        val appName = selectedApp.third
 
         val launchIntent =
-            packageManager.getLaunchIntentForPackage(app.first)
+            packageManager.getLaunchIntentForPackage(packageName)
 
         if (launchIntent == null) {
-            speak("İstediğin uygulama telefonunda bulunamadı.")
-            statusText.text = "${app.second} bulunamadı."
+            statusText.text = "$appName bulunamadı."
+            speak("$appName telefonunda bulunamadı.")
             return true
         }
 
         return try {
-            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivity(launchIntent)
 
-            statusText.text = "${app.second} açılıyor."
-            speak("${app.second} açılıyor.")
+            statusText.text = "$appName açılıyor."
+            speak("$appName açılıyor.")
             true
 
         } catch (e: Exception) {
