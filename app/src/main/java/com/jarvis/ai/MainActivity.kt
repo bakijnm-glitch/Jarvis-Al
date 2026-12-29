@@ -30,6 +30,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
+import org.json.JSONArray
+import org.json.JSONObject
+
 import java.util.Locale
 
 class MainActivity : Activity() {
@@ -46,6 +49,14 @@ class MainActivity : Activity() {
 
     private val aiScope =
         CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    // Sohbet hafızası
+    private val conversationHistory =
+        mutableListOf<Pair<String, String>>()
+
+    private val preferences by lazy {
+        getSharedPreferences("JarvisMemory", MODE_PRIVATE)
+    }
 
     private val model by lazy {
         Firebase.ai(
@@ -71,6 +82,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        loadConversationHistory()
 
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -103,16 +116,78 @@ class MainActivity : Activity() {
             }
         }
 
+        val clearMemoryButton = Button(this).apply {
+            text = "HAFIZAYI TEMİZLE"
+            setOnClickListener {
+                conversationHistory.clear()
+                preferences.edit()
+                    .remove("conversation")
+                    .apply()
+
+                resultText.text = "Sohbet hafızası temizlendi."
+                statusText.text = "Hafıza sıfırlandı."
+                speak("Sohbet hafızasını temizledim.")
+            }
+        }
+
         layout.addView(titleText)
         layout.addView(statusText)
         layout.addView(resultText)
         layout.addView(microphoneButton)
+        layout.addView(clearMemoryButton)
 
         setContentView(layout)
 
         initializeFirebase()
         initializeTextToSpeech()
         initializeSpeechRecognition()
+    }
+
+    // Kayıtlı sohbetleri yükle
+    private fun loadConversationHistory() {
+        try {
+            val saved = preferences.getString("conversation", "[]")
+            val array = JSONArray(saved)
+
+            conversationHistory.clear()
+
+            for (i in 0 until array.length()) {
+                val item = array.getJSONObject(i)
+
+                conversationHistory.add(
+                    Pair(
+                        item.getString("user"),
+                        item.getString("jarvis")
+                    )
+                )
+            }
+
+        } catch (e: Exception) {
+            Log.e("Jarvis", "Hafıza yükleme hatası", e)
+        }
+    }
+
+    // Sohbetleri telefona kaydet
+    private fun saveConversationHistory() {
+        try {
+            val array = JSONArray()
+
+            conversationHistory.forEach { conversation ->
+                val item = JSONObject()
+
+                item.put("user", conversation.first)
+                item.put("jarvis", conversation.second)
+
+                array.put(item)
+            }
+
+            preferences.edit()
+                .putString("conversation", array.toString())
+                .apply()
+
+        } catch (e: Exception) {
+            Log.e("Jarvis", "Hafıza kayıt hatası", e)
+        }
     }
 
     private fun initializeFirebase() {
@@ -280,6 +355,7 @@ class MainActivity : Activity() {
         }
     }
 
+    // Hafızalı Gemini sohbet sistemi
     private fun askGemini(question: String) {
 
         if (!firebaseReady) {
@@ -293,15 +369,35 @@ class MainActivity : Activity() {
 
             try {
 
+                val historyText = conversationHistory
+                    .takeLast(10)
+                    .joinToString("\n") { conversation ->
+
+                        """
+                        Kullanıcı: ${conversation.first}
+                        Jarvis: ${conversation.second}
+                        """.trimIndent()
+                    }
+
                 val prompt = """
-                    Sen JARVIS adlı Türkçe konuşan
-                    gelişmiş bir kişisel asistansın.
+                    Sen JARVIS adlı gelişmiş bir kişisel asistansın.
 
-                    Açık, doğal, anlaşılır ve yardımcı cevaplar ver.
-                    Kullanıcıyla Türkçe konuş.
+                    Kurallar:
+                    - Kullanıcıyla Türkçe konuş.
+                    - Doğal, akıcı ve anlaşılır cevaplar ver.
+                    - Önceki konuşmaları dikkate al.
+                    - Kullanıcının devam sorularını önceki bağlama göre anla.
+                    - Gereksiz uzun cevaplar verme.
+                    - Bilmediğin konularda uydurma bilgi verme.
+                    - Kendini bir yapay zekâ asistanı olarak tanıt.
 
-                    Kullanıcının sorusu:
+                    ÖNCEKİ KONUŞMALAR:
+                    ${if (historyText.isBlank()) "Henüz önceki konuşma yok." else historyText}
+
+                    YENİ KULLANICI MESAJI:
                     $question
+
+                    Şimdi kullanıcıya cevap ver.
                 """.trimIndent()
 
                 var reply: String? = null
@@ -344,12 +440,25 @@ class MainActivity : Activity() {
                     }
                 }
 
-                resultText.text =
+                val finalReply =
                     reply ?: "Cevap alınamadı."
 
+                // Konuşmayı hafızaya ekle
+                conversationHistory.add(
+                    Pair(question, finalReply)
+                )
+
+                // Son 10 konuşmayı sakla
+                while (conversationHistory.size > 10) {
+                    conversationHistory.removeAt(0)
+                }
+
+                saveConversationHistory()
+
+                resultText.text = finalReply
                 statusText.text = "JARVIS cevap verdi."
 
-                speak(resultText.text.toString())
+                speak(finalReply)
 
             } catch (e: Exception) {
 
