@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 import java.util.Locale
 
@@ -49,7 +50,7 @@ class MainActivity : Activity() {
     private val model by lazy {
         Firebase.ai(
             backend = GenerativeBackend.googleAI()
-        ).generativeModel("gemini-3.5-flash")
+        ).generativeModel("gemini-3.8-flash")
     }
 
     private val appList = listOf(
@@ -128,8 +129,7 @@ class MainActivity : Activity() {
 
         } catch (e: Exception) {
             firebaseReady = false
-            statusText.text =
-                "Firebase başlatılamadı: ${e.localizedMessage}"
+            statusText.text = "Firebase başlatılamadı."
 
             resultText.text = e.toString()
             Log.e("Jarvis", "Firebase hatası", e)
@@ -138,7 +138,9 @@ class MainActivity : Activity() {
 
     private fun initializeTextToSpeech() {
         textToSpeech = TextToSpeech(this) { status ->
+
             if (status == TextToSpeech.SUCCESS) {
+
                 val languageResult =
                     textToSpeech?.setLanguage(Locale("tr", "TR"))
 
@@ -151,6 +153,7 @@ class MainActivity : Activity() {
                 } else {
                     statusText.text = "Türkçe ses paketi bulunamadı."
                 }
+
             } else {
                 statusText.text = "Ses motoru başlatılamadı."
             }
@@ -158,6 +161,7 @@ class MainActivity : Activity() {
     }
 
     private fun initializeSpeechRecognition() {
+
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             statusText.text = "Konuşma tanıma servisi bulunamadı."
             return
@@ -170,6 +174,7 @@ class MainActivity : Activity() {
     }
 
     private fun setupSpeechRecognizer() {
+
         speechRecognizer?.setRecognitionListener(
             object : RecognitionListener {
 
@@ -182,6 +187,7 @@ class MainActivity : Activity() {
                 }
 
                 override fun onRmsChanged(rmsdB: Float) {}
+
                 override fun onBufferReceived(buffer: ByteArray?) {}
 
                 override fun onEndOfSpeech() {
@@ -194,6 +200,7 @@ class MainActivity : Activity() {
                 }
 
                 override fun onResults(results: Bundle?) {
+
                     val matches = results?.getStringArrayList(
                         SpeechRecognizer.RESULTS_RECOGNITION
                     )
@@ -201,23 +208,27 @@ class MainActivity : Activity() {
                     val spokenText = matches?.firstOrNull()
 
                     if (spokenText != null) {
+
                         resultText.text = spokenText
 
                         if (!handleAppCommand(spokenText)) {
                             askGemini(spokenText)
                         }
+
                     } else {
                         statusText.text = "Konuşma anlaşılamadı."
                     }
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {}
+
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             }
         )
     }
 
     private fun handleAppCommand(command: String): Boolean {
+
         val text = command.lowercase(Locale("tr", "TR"))
 
         val selectedApp = appList
@@ -238,21 +249,27 @@ class MainActivity : Activity() {
         }
 
         return try {
+
             startActivity(launchIntent)
 
             statusText.text = "$appName açılıyor."
             speak("$appName açılıyor.")
+
             true
 
         } catch (e: Exception) {
+
             statusText.text = "Uygulama açılamadı."
             speak("Uygulamayı açamadım.")
+
             Log.e("Jarvis", "Uygulama açma hatası", e)
+
             true
         }
     }
 
     private fun speak(message: String) {
+
         if (ttsReady) {
             textToSpeech?.speak(
                 message,
@@ -264,6 +281,7 @@ class MainActivity : Activity() {
     }
 
     private fun askGemini(question: String) {
+
         if (!firebaseReady) {
             statusText.text = "Firebase bağlantısı hazır değil."
             return
@@ -272,7 +290,9 @@ class MainActivity : Activity() {
         statusText.text = "JARVIS düşünüyor..."
 
         aiScope.launch {
+
             try {
+
                 val prompt = """
                     Sen JARVIS adlı Türkçe konuşan
                     gelişmiş bir kişisel asistansın.
@@ -284,20 +304,69 @@ class MainActivity : Activity() {
                     $question
                 """.trimIndent()
 
-                val response = model.generateContent(prompt)
+                var reply: String? = null
 
-                val reply = response.text
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
-                    ?: "Şu anda cevap üretemedim."
+                for (attempt in 1..3) {
 
-                resultText.text = reply
+                    try {
+
+                        val response = model.generateContent(prompt)
+
+                        reply = response.text
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() }
+                            ?: "Şu anda cevap üretemedim."
+
+                        break
+
+                    } catch (e: Exception) {
+
+                        val errorMessage =
+                            (e.message ?: e.toString()).lowercase()
+
+                        val temporaryError =
+                            listOf(
+                                "overloaded",
+                                "503",
+                                "429",
+                                "unavailable",
+                                "resource_exhausted"
+                            ).any { errorMessage.contains(it) }
+
+                        if (!temporaryError || attempt == 3) {
+                            throw e
+                        }
+
+                        statusText.text =
+                            "Gemini yoğun. Tekrar deneniyor ($attempt/3)..."
+
+                        delay(1500L * attempt)
+                    }
+                }
+
+                resultText.text =
+                    reply ?: "Cevap alınamadı."
+
                 statusText.text = "JARVIS cevap verdi."
-                speak(reply)
+
+                speak(resultText.text.toString())
 
             } catch (e: Exception) {
-                statusText.text = "Gemini bağlantısında hata oluştu."
-                resultText.text = e.toString()
+
+                val errorMessage =
+                    (e.message ?: e.toString()).lowercase()
+
+                if (errorMessage.contains("overloaded") ||
+                    errorMessage.contains("503") ||
+                    errorMessage.contains("unavailable")
+                ) {
+                    statusText.text = "Gemini sunucusu yoğun."
+                    resultText.text =
+                        "Şu anda sunucuya ulaşılamıyor. Daha sonra tekrar dene."
+                } else {
+                    statusText.text = "Gemini bağlantı hatası."
+                    resultText.text = e.toString()
+                }
 
                 Log.e("Jarvis", "Gemini bağlantı hatası", e)
             }
@@ -305,30 +374,38 @@ class MainActivity : Activity() {
     }
 
     private fun startListening() {
+
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
+
             requestPermissions(
                 arrayOf(Manifest.permission.RECORD_AUDIO),
                 microphoneRequestCode
             )
+
             return
         }
 
         val intent = Intent(
             RecognizerIntent.ACTION_RECOGNIZE_SPEECH
         ).apply {
+
             putExtra(
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
             )
+
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "tr-TR")
         }
 
         try {
+
             speechRecognizer?.startListening(intent)
+
         } catch (e: Exception) {
+
             statusText.text =
                 "Dinleme başlatılamadı: ${e.localizedMessage}"
         }
@@ -339,6 +416,7 @@ class MainActivity : Activity() {
         permissions: Array<out String>,
         grantResults: IntArray
     ) {
+
         super.onRequestPermissionsResult(
             requestCode,
             permissions,
@@ -349,13 +427,17 @@ class MainActivity : Activity() {
             grantResults.isNotEmpty() &&
             grantResults[0] == PackageManager.PERMISSION_GRANTED
         ) {
+
             startListening()
+
         } else if (requestCode == microphoneRequestCode) {
+
             statusText.text = "Mikrofon izni verilmedi."
         }
     }
 
     override fun onDestroy() {
+
         aiScope.cancel()
 
         speechRecognizer?.destroy()
